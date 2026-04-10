@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>微調整ツール</title>
+<style>
+  body {
+    font-family: sans-serif;
+    padding: 20px;
+    max-width: 520px;
+    margin: auto;
+    font-size: 20px;
+  }
+
+  .input-block {
+    background: #fff;
+    padding: 18px;
+    margin-bottom: 18px;
+    border-radius: 14px;
+    border: 1px solid #ccc;
+  }
+
+  .input-block label {
+    display: block;
+    font-size: 20px;
+    margin-bottom: 10px;
+    font-weight: 700;
+  }
+
+  .input-block input {
+    width: 100%;
+    padding: 16px;
+    font-size: 22px;
+    border-radius: 10px;
+    border: 1px solid #bbb;
+    box-sizing: border-box;
+  }
+
+  #calcBtn {
+    width: 100%;
+    padding: 18px;
+    font-size: 22px;
+    background: #ff4fa0;
+    color: white;
+    border: none;
+    border-radius: 12px;
+    font-weight: bold;
+    margin-top: 12px;
+  }
+
+  .card {
+    border: 1px solid #ccc;
+    padding: 18px;
+    margin-top: 20px;
+    border-radius: 14px;
+    background: #fff;
+    font-size: 20px;
+  }
+
+  .bold {
+    font-weight: 900;
+    color: #e6007e;
+    margin-bottom: 10px;
+    font-size: 22px;
+  }
+</style>
+
+<h1 class="app-title">ねこねこツール（微調整ツール）</h1>
+</head>
+
+<body>
+
+<div class="input-block">
+  <label>現在のポイント</label>
+  <input type="number" id="current" placeholder="例：123456">
+</div>
+
+<div class="input-block">
+  <label>目標のポイント</label>
+  <input type="number" id="target" placeholder="例：200000">
+</div>
+
+<div class="input-block">
+  <label>差分（自動計算）</label>
+  <input type="number" id="autoDiff" readonly style="background:#f0f0f0;">
+</div>
+
+<div class="input-block">
+  <label>差分（手動入力・上書き可）</label>
+  <input type="number" id="manualDiff" placeholder="差分だけ入力もOK">
+</div>
+
+<button id="calcBtn">計算する</button>
+
+<div id="result"></div>
+
+<script>
+// 無料ギフト（最大100回）
+const freeGifts = [
+  {tap:10, pt:12},
+  {tap:9,  pt:10},
+  {tap:8,  pt:9},
+  {tap:7,  pt:7},
+  {tap:6,  pt:6},
+  {tap:5,  pt:5},
+  {tap:4,  pt:4},
+  {tap:3,  pt:3},
+  {tap:2,  pt:2},
+  {tap:1,  pt:1},
+];
+
+// 有料SG
+const sgTable = {
+  "1":   [2,5,7,10,13,16,19,23,26,30],
+  "2":   [5,10,15,21,27,33,39,46,53,60],
+  "3":   [7,15,23,32,41,50,59,69,79,90],
+  "5":   [12,26,39,54,68,84,99,116,132,150],
+  "8":   [20,41,63,86,110,134,159,185,212,240],
+  "10":  [25,52,79,108,137,168,199,232,265,300],
+  "30":  [75,156,238,324,412,504,598,696,796,900],
+  "50":  [125,260,397,540,687,840,997,1160,1327,1500],
+  "88":  [220,457,699,950,1210,1478,1755,2041,2336,2640],
+  "100": [250,520,795,1080,1375,1680,1995,2320,2655,3000],
+  "500": [1500,3000,4500,6000,7500,9000,10500,12000,13500,15000],
+  "1000":[3000,6000,9000,12000,15000,18000,21000,24000,27000,30000],
+  "3000":[9000,18000,27000,36000,45000,54000,63000,72000,81000,90000],
+  "5000":[15000,30000,45000,60000,75000,90000,105000,120000,135000,150000],
+  "10000":[30000,60000,90000,120000,150000,180000,210000,240000,270000,300000],
+  "20000":[60000,120000,180000,240000,300000,360000,420000,480000,540000,600000]
+};
+
+// ギフト一覧生成
+function buildGiftList(diff) {
+  const gifts = [];
+
+  freeGifts.forEach(f=>{
+    gifts.push({ type:"free", tap:f.tap, pt:f.pt, max:100 });
+  });
+
+  Object.keys(sgTable).forEach(sg=>{
+    for (let tap=10; tap>=1; tap--){
+      gifts.push({
+        type:"sg",
+        sg:Number(sg),
+        tap:tap,
+        pt:sgTable[sg][tap-1],
+        max:999999
+      });
+    }
+  });
+
+  gifts.sort((a,b)=>{
+    if (diff >= 30000) {
+      if (a.sg === 10000 && b.sg !== 10000) return -1;
+      if (a.sg !== 10000 && b.sg === 10000) return 1;
+    }
+    if (a.type==="sg" && b.type==="free") return -1;
+    if (a.type==="free" && b.type==="sg") return 1;
+    if (a.type==="sg" && b.type==="sg") {
+      if (a.sg !== b.sg) return b.sg - a.sg;
+      return b.tap - a.tap;
+    }
+    return b.tap - a.tap;
+  });
+
+  return gifts;
+}
+
+// Greedy 計算
+function calcPattern(diff, gifts, banned=null) {
+  let remain = diff;
+  const used = [];
+
+  for (let g of gifts) {
+    if (banned &&
+        g.type===banned.type &&
+        g.tap===banned.tap &&
+        g.sg===banned.sg) continue;
+
+    if (remain <= 0) break;
+
+    let maxCount = Math.floor(remain / g.pt);
+    if (g.type==="free" && maxCount > g.max) maxCount = g.max;
+    if (maxCount <= 0) continue;
+
+    used.push({...g, count:maxCount});
+    remain -= g.pt * maxCount;
+  }
+
+  return remain === 0 ? used : null;
+}
+
+// SG500以上で「tap×count」が同じ＝同ポイントの重複パターンを禁止
+function findDuplicateHighSG(combo1) {
+  const map = new Map();
+  const banned = [];
+
+  combo1.forEach(g=>{
+    if (g.type === "sg" && g.sg >= 500) {
+      const key = g.sg + "_" + (g.tap * g.count);
+
+      if (map.has(key)) {
+        banned.push(g);
+      } else {
+        map.set(key, g);
+      }
+    }
+  });
+
+  return banned;
+}
+
+// パターンAで使われた10000SG以下の最大SGを探す
+function findBanGiftMaxSG(combo1) {
+  let target = null;
+
+  combo1.forEach(g=>{
+    if (g.type === "sg" && g.sg <= 10000) {
+      if (!target || g.sg > target.sg) {
+        target = g;
+      }
+    }
+  });
+
+  return target;
+}
+
+// ▼ SG合計（SG × tap × count）
+function calcTotalSG(combo) {
+  let total = 0;
+  combo.forEach(g=>{
+    if (g.type === "sg") {
+      total += g.sg * g.tap * g.count;
+    }
+  });
+  return total;
+}
+
+// 差分自動更新
+document.querySelectorAll("#current, #target").forEach(el=>{
+  el.addEventListener("input", ()=>{
+    const c = Number(document.getElementById("current").value);
+    const t = Number(document.getElementById("target").value);
+    const auto = document.getElementById("autoDiff");
+
+    if (!isNaN(c) && !isNaN(t) && t > c) {
+      auto.value = t - c;
+    } else {
+      auto.value = "";
+    }
+  });
+});
+
+document.getElementById('calcBtn').addEventListener('click', function () {
+  const current = Number(document.getElementById('current').value);
+  const target = Number(document.getElementById('target').value);
+  const autoDiff = document.getElementById('autoDiff').value;
+  const manualDiff = document.getElementById('manualDiff').value;
+
+  const result = document.getElementById('result');
+  result.innerHTML = "";
+
+  let diff = manualDiff !== "" ? Number(manualDiff) : Number(autoDiff);
+
+  if (!diff || diff <= 0) {
+    result.innerHTML = `<div class="card"><div class="bold">差分ポイント：0（達成済み）</div></div>`;
+    return;
+  }
+
+  const gifts = buildGiftList(diff);
+
+  const combo1 = calcPattern(diff, gifts, null);
+  if (!combo1) {
+    result.innerHTML = "<div>完全一致する組み合わせは見つかりませんでした。</div>";
+    return;
+  }
+
+  // ▼ 重複パターン（SG500以上）を禁止
+  const dupList = findDuplicateHighSG(combo1);
+
+  // ▼ 10000SG以下の最大SGも禁止候補
+  const maxSG = findBanGiftMaxSG(combo1);
+  if (maxSG) dupList.push(maxSG);
+
+  // ▼ パターンB生成
+  let combo2 = null;
+  for (let ban of dupList) {
+    combo2 = calcPattern(diff, gifts, ban);
+    if (combo2) break;
+  }
+
+  let html = `<div class="card"><div class="bold">差分ポイント：${diff} pt</div></div>`;
+
+  // パターンA
+  html += `<div class="card"><h3>組み合わせ1</h3><hr>`;
+  combo1.forEach(u=>{
+    const linePt = u.pt * u.count;
+    html += `<div class="bold">
+      ${u.type==="sg" ? `${u.sg.toLocaleString()}SG` : "無料ギフト"} × ${u.tap}連打 × ${u.count}回 ＝ ${linePt.toLocaleString()} pt
+    </div>`;
+  });
+
+  // ▼ SG合計表示
+  const totalSG1 = calcTotalSG(combo1);
+  html += `<div class="bold">【使用SG合計】 ${totalSG1.toLocaleString()} SG</div>`;
+
+  html += `</div>`;
+
+  // パターンB
+  if (combo2) {
+    html += `<div class="card"><h3>組み合わせ2</h3><hr>`;
+    combo2.forEach(u=>{
+      const linePt = u.pt * u.count;
+      html += `<div class="bold">
+        ${u.type==="sg" ? `${u.sg.toLocaleString()}SG` : "無料ギフト"} × ${u.tap}連打 × ${u.count}回 ＝ ${linePt.toLocaleString()} pt
+      </div>`;
+    });
+
+    const totalSG2 = calcTotalSG(combo2);
+    html += `<div class="bold">【使用SG合計】 ${totalSG2.toLocaleString()} SG</div>`;
+
+    html += `</div>`;
+  }
+
+  result.innerHTML = html;
+});
+</script>
+
+</body>
+</html>
